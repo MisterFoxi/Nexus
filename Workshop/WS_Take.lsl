@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Take"
-#define SCRIPT_VERSION "v0.1.1"
+#define SCRIPT_VERSION "v0.1.2"
 #include "nexus_header"
 
 // WS_Take — bench transformation engine (split out of WS_Eval for Mono memory: observe and transform in
@@ -113,23 +113,27 @@ integer fluxAxis(integer v)
     return v2;
 }
 
+// Config is per active genre: ws:cfg:<ws:genre>:<Key>. Reset to neutral first so a genre that omits a key
+// does not inherit the previous genre's value. Called per take (the active genre can change between crafts
+// on a multi-tool bench).
 loadCfg()
 {
-    string b = llLinksetDataRead("ws:cfg:Batch");
+    BATCH_MULT = []; N_MAX = 0x7FFFFFFF; gMaxEffect = 0; SPOIL_MIN = 1000; SPOIL_MAX = 1000; FLUX_ABS = 0;
+    string g = llLinksetDataRead("ws:genre");
+    string b = llLinksetDataRead("ws:cfg:" + g + ":Batch");
     if(b != ""){
         list bl = llParseString2List(b, [",", " "], []);
         integer bn = llGetListLength(bl);
         if(bn >= 2 && (bn % 2) == 0){
-            BATCH_MULT = [];
             integer bi;
             for(bi = 0; bi < bn; bi++) BATCH_MULT += (integer)llList2String(bl, bi);
         }
     }
-    string nm = llLinksetDataRead("ws:cfg:NMax");       if(nm != "") N_MAX = (integer)nm;
-    string me = llLinksetDataRead("ws:cfg:MaxEffect");  if(me != "") gMaxEffect = (integer)me;
-    string sn = llLinksetDataRead("ws:cfg:SpoilMin");   if(sn != "") SPOIL_MIN = (integer)sn;
-    string sx = llLinksetDataRead("ws:cfg:SpoilMax");   if(sx != "") SPOIL_MAX = (integer)sx;
-    string fa = llLinksetDataRead("ws:cfg:FluxAbs");    if(fa != "") FLUX_ABS = (integer)fa;
+    string nm = llLinksetDataRead("ws:cfg:" + g + ":NMax");       if(nm != "") N_MAX = (integer)nm;
+    string me = llLinksetDataRead("ws:cfg:" + g + ":MaxEffect");  if(me != "") gMaxEffect = (integer)me;
+    string sn = llLinksetDataRead("ws:cfg:" + g + ":SpoilMin");   if(sn != "") SPOIL_MIN = (integer)sn;
+    string sx = llLinksetDataRead("ws:cfg:" + g + ":SpoilMax");   if(sx != "") SPOIL_MAX = (integer)sx;
+    string fa = llLinksetDataRead("ws:cfg:" + g + ":FluxAbs");    if(fa != "") FLUX_ABS = (integer)fa;
 }
 
 clearAggregate()
@@ -460,6 +464,7 @@ list parseSnapshot(string snapshot)
 
 takeEval(string snapshot, key holder)
 {
+    loadCfg();                           // refresh curve/caps for the active genre (may differ per take)
     list groups = parseSnapshot(snapshot);
     if(llGetListLength(groups) == 0){
         llMessageLinked(LINK_SET, EVAL_TAKE_RES, "0", holder);

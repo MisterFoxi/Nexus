@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Boot"
-#define SCRIPT_VERSION "v0.2.2"
+#define SCRIPT_VERSION "v0.3.0"
 #include "nexus_header"
 
 // WS_Boot — the Workshop's world/OPR gate. Counterpart of Nexus_Server's world plane.
@@ -25,9 +25,11 @@ integer WS_OPR   = 970110;               // link_message to the rest of the WS: 
 float   RETRY    = 10.0;                  // re-HELLO cadence while not OPR (or awaiting the server)
 string  WORLD_RE = "^(tok|tax|law|idx|dom):";   // world-knowledge realms (wiped before a fresh stream)
 string  VER_KEY  = "ws:worldver";         // cached world version, persists across reset/re-rez
-string  CFG_NC   = "bench_config";        // local config notecard (owner-only): Genre, MaxEffect, Batch…
-string  CFG_RE   = "^ws:cfg:";            // stored config realm (one key per config line)
-string  GENRE_KEY = "ws:genre";             // bench type = its Genre, reported to the server at HELLO
+string  MASTER_NC = "bench_master";       // optional master NC: lists the config NCs to load, one per line
+string  CFG_SUFFIX = ".cfg";              // fallback when no master: first notecard whose name ends in this
+string  CFG_RE   = "^ws:cfg:";            // stored config realm (ws:cfg:<genre>:<Key>)
+string  GENRE_KEY = "ws:genre";           // ACTIVE genre (default = first loaded; the pose selector overrides it)
+string  GENRES_KEY = "ws:genres";         // CSV of all genres loaded from the configs
 
 integer gOpr;                             // TRUE once the world is ready and OPR announced
 key     gServer;                          // last server that answered (for the info menu)
@@ -37,18 +39,25 @@ integer gExpectN;                         // line count announced by WORLD_BEGIN
 integer gWritten;                         // physics lines written so far
 integer gChunks;                          // chunks received
 // --- config read state ---
-integer gCfgDone;                         // TRUE once bench_config is read (type known) -> HELLO allowed
+integer gCfgDone;                         // TRUE once all configs are read -> HELLO allowed
 key     gCfgQ;                            // notecard read handle
-integer gCfgLine;                         // current config line
-string  gCfgName;                         // notecard actually read ("" if none found)
-integer gCfgKeys;                         // config keys stored this read
+integer gCfgLine;                         // current line in the notecard being read
+string  gCfgName;                         // notecard currently being read
+integer gInMaster;                        // TRUE while reading the master NC (building the queue)
+list    gCfgQueue;                        // config NC names still to read
+list    gCfgK;                            // keys buffered for the current config NC
+list    gCfgV;                            // values buffered for the current config NC (parallel to gCfgK)
+list    gGenres;                          // genres loaded so far
+integer gCfgKeys;                         // total config keys written across all NCs
 
 setStatus(string s){ llSetText("Nexus • " + s, <1.0,1.0,1.0>, 1.0); }
 
 helloNow(){
     if(!gCfgDone) return;                 // hold HELLO until the bench type is known
     string cached = llLinksetDataRead(VER_KEY);
-    llRegionSay(NX_STOCK, "NX|HELLO|" + (string)llGetKey() + "|" + cached + "|" + llLinksetDataRead(GENRE_KEY));
+    // type = the genres this bench serves (CSV). Server-side it is admin-registry only (sv:bench:*), so a
+    // multi-genre bench reports all of them; the world streamed back is whole regardless.
+    llRegionSay(NX_STOCK, "NX|HELLO|" + (string)llGetKey() + "|" + cached + "|" + llLinksetDataRead(GENRES_KEY));
 }
 
 // --- bench config (local identity/params) -> ws:cfg:*, Genre -> type ---
@@ -62,8 +71,8 @@ wipeCfg(){
         keys = llLinksetDataFindKeys(CFG_RE, 0, 256);
     }
 }
-// one "Key = Value   # comment" config line -> ws:cfg:<Key>; capture Genre as the bench type
-cfgLine(string line){
+// one "Key = Value   # comment" config line -> buffered (flushed under the NC's Genre at EOF)
+cfgCollect(string line){
     line = llStringTrim(line, STRING_TRIM);
     if(line == "" || llGetSubString(line, 0, 0) == "#") return;
     integer sep = llSubStringIndex(line, "=");
@@ -72,35 +81,88 @@ cfgLine(string line){
     string v = llStringTrim(llGetSubString(line, sep + 1, -1), STRING_TRIM);
     integer h = llSubStringIndex(v, "#");                 // strip inline comment on the value
     if(h != -1) v = llStringTrim(llGetSubString(v, 0, h - 1), STRING_TRIM);
-    llLinksetDataWrite("ws:cfg:" + k, v);
-    ++gCfgKeys;
-    if(llToLower(k) == "genre") llLinksetDataWrite(GENRE_KEY, v);   // Genre = this bench's type (case-insensitive)
+    gCfgK += k; gCfgV += v;
 }
-// pick the config notecard: exact "bench_config", else first card whose name starts with it (case-insensitive)
-string pickCfgNC(){
-    if(llGetInventoryType(CFG_NC) == INVENTORY_NOTECARD) return CFG_NC;
+// one master line = a config NC name (blank / # ignored, inline # stripped)
+masterLine(string line){
+    line = llStringTrim(line, STRING_TRIM);
+    if(line == "" || llGetSubString(line, 0, 0) == "#") return;
+    integer h = llSubStringIndex(line, "#");
+    if(h != -1) line = llStringTrim(llGetSubString(line, 0, h - 1), STRING_TRIM);
+    if(line != "") gCfgQueue += line;
+}
+// fallback: first notecard whose name ends in CFG_SUFFIX (case-insensitive)
+string firstCfgNC(){
     integer n = llGetInventoryNumber(INVENTORY_NOTECARD);
+    integer sl = llStringLength(CFG_SUFFIX);
     integer i;
     for(i = 0; i < n; ++i){
         string nm = llGetInventoryName(INVENTORY_NOTECARD, i);
-        if(llSubStringIndex(llToLower(nm), "bench_config") == 0) return nm;
+        if(llStringLength(nm) >= sl && llToLower(llGetSubString(nm, -sl, -1)) == CFG_SUFFIX) return nm;
     }
     return "";
 }
+// write the buffered keys of the current NC under its Genre -> ws:cfg:<genre>:<Key>
+flushCfg(){
+    integer n = llGetListLength(gCfgK);
+    string genre = "";
+    integer i;
+    for(i = 0; i < n; ++i)
+        if(genre == "" && llToLower(llList2String(gCfgK, i)) == "genre") genre = llList2String(gCfgV, i);
+    if(genre == ""){
+        llOwnerSay("[Nexus] WS_Boot: config '" + gCfgName + "' has no Genre -> skipped.");
+        gCfgK = []; gCfgV = []; return;
+    }
+    for(i = 0; i < n; ++i){
+        if(llLinksetDataWrite("ws:cfg:" + genre + ":" + llList2String(gCfgK, i), llList2String(gCfgV, i)) == LINKSETDATA_OK)
+            ++gCfgKeys;
+    }
+    if(llListFindList(gGenres, [genre]) == -1) gGenres += genre;
+    gCfgK = []; gCfgV = [];
+}
+// read the next config NC in the queue (skipping names that are not notecards), else finish
+beginNextCfg(){
+    while(llGetListLength(gCfgQueue) > 0){
+        gCfgName = llList2String(gCfgQueue, 0);
+        gCfgQueue = llDeleteSubList(gCfgQueue, 0, 0);
+        if(llGetInventoryType(gCfgName) == INVENTORY_NOTECARD){
+            gCfgK = []; gCfgV = []; gCfgLine = 0;
+            gCfgQ = llGetNotecardLine(gCfgName, 0);
+            return;
+        }
+        llOwnerSay("[Nexus] WS_Boot: config '" + gCfgName + "' not found -> skipped.");
+    }
+    finishConfig();
+}
+// all configs read: set the default active genre, publish the registry, then HELLO
+finishConfig(){
+    gCfgDone = TRUE;
+    if(llGetListLength(gGenres) > 0 && llLinksetDataRead(GENRE_KEY) == "")
+        llLinksetDataWrite(GENRE_KEY, llList2String(gGenres, 0));   // default = first loaded; pose selector overrides
+    llLinksetDataWrite(GENRES_KEY, llDumpList2String(gGenres, ","));
+    llOwnerSay("[Nexus] WS_Boot config: " + (string)gCfgKeys + " keys, genres=["
+        + llDumpList2String(gGenres, ",") + "], active='" + llLinksetDataRead(GENRE_KEY) + "'.");
+    helloNow();
+    llSetTimerEvent(RETRY);
+}
+// read first a master NC listing the config NCs; absent -> the first *.cfg; absent too -> boot with no config
 startConfig(){
     gCfgDone = FALSE;
     wipeCfg();
-    llLinksetDataDelete(GENRE_KEY);                        // clear stale type (empty write is a no-op in LSD)
-    gCfgLine = 0; gCfgKeys = 0;
-    gCfgName = pickCfgNC();
-    if(gCfgName == ""){                                   // no config card: boot anyway, empty type
-        gCfgDone = TRUE;
-        llOwnerSay("[Nexus] WS_Boot: no bench_config notecard found -> type empty.");
-        helloNow();
-        llSetTimerEvent(RETRY);
+    llLinksetDataDelete(GENRE_KEY);
+    llLinksetDataDelete(GENRES_KEY);
+    gCfgQueue = []; gGenres = []; gCfgK = []; gCfgV = [];
+    gCfgKeys = 0; gCfgLine = 0; gInMaster = FALSE;
+    if(llGetInventoryType(MASTER_NC) == INVENTORY_NOTECARD){   // master present: build the queue from it
+        gInMaster = TRUE;
+        gCfgName = MASTER_NC;
+        gCfgQ = llGetNotecardLine(MASTER_NC, 0);
         return;
     }
-    gCfgQ = llGetNotecardLine(gCfgName, 0);
+    string one = firstCfgNC();                                // fallback: a single .cfg
+    if(one != "") gCfgQueue = [one];
+    else llOwnerSay("[Nexus] WS_Boot: no master NC and no *.cfg found -> no config.");
+    beginNextCfg();
 }
 
 // wipe the world realms (never touches live state: state:/rz_/ws:)
@@ -158,14 +220,17 @@ default
     {
         if(id != gCfgQ) return;
         if(data == EOF){
-            gCfgDone = TRUE;
-            llOwnerSay("[Nexus] WS_Boot config '" + gCfgName + "': " + (string)gCfgKeys
-                + " keys, type='" + llLinksetDataRead(GENRE_KEY) + "'.");   // diag: see the type read at a glance
-            helloNow();                 // type known -> contact the server
-            llSetTimerEvent(RETRY);
+            if(gInMaster){              // master read -> queue built, now read the listed configs
+                gInMaster = FALSE;
+                beginNextCfg();
+                return;
+            }
+            flushCfg();                 // this config NC done -> write its keys under its genre
+            beginNextCfg();             // next NC, or finishConfig()
             return;
         }
-        cfgLine(data);
+        if(gInMaster) masterLine(data);
+        else cfgCollect(data);
         gCfgQ = llGetNotecardLine(gCfgName, ++gCfgLine);
     }
 
@@ -176,7 +241,7 @@ default
         string info = "Nexus — WS_Boot " + SCRIPT_VERSION + "\n"
             + "State : " + (string)llList2String(["SYNC/attente","OPR"], gOpr) + "\n"
             + "World : " + llLinksetDataRead(VER_KEY) + "\n"
-            + "Type : " + llLinksetDataRead(GENRE_KEY) + "\n"
+            + "Genre : " + llLinksetDataRead(GENRE_KEY) + "  [" + llLinksetDataRead(GENRES_KEY) + "]\n"
             + "Server : " + (string)gServer + "\n"
             + "Mem free : " + (string)llGetFreeMemory() + " o"
             + " | lsd " + (string)llLinksetDataAvailable() + " b free";

@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Core"
-#define SCRIPT_VERSION "v0.8.1"
+#define SCRIPT_VERSION "v0.8.2"
 #include "nexus_header"
 
 // WS_Core — the bench-side state machine. First slice: reservation (occupancy lock) + HUD provisioning
@@ -129,8 +129,9 @@ giveHud(key av){
 // HUD and the bench's reference HUD are the same model, so this matches; the genre is a craft concept
 // delivered later for scan gating, not a bind key.
 offerHud(key av){
-    string single = (string)((integer)llLinksetDataRead("ws:cfg:SingleIngredient"));
-    string keep   = (string)((integer)llLinksetDataRead("ws:cfg:AllowKeep"));
+    string g = llLinksetDataRead("ws:genre");              // active genre (pose-selected); config is per genre
+    string single = (string)((integer)llLinksetDataRead("ws:cfg:" + g + ":SingleIngredient"));
+    string keep   = (string)((integer)llLinksetDataRead("ws:cfg:" + g + ":AllowKeep"));
     llRegionSayTo(av, NX_HUD, "NX|OFFER|" + (string)llGetKey() + "|"
         + llLinksetDataRead("state:session") + "|" + gModel + "|" + single + "|" + keep);
 }

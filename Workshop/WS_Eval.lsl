@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Eval"
-#define SCRIPT_VERSION "v0.2.2"
+#define SCRIPT_VERSION "v0.2.3"
 #include "nexus_header"
 
 // WS_Eval — bench-local OBSERVATION engine (refonte option 1). Observe-only consult of the observe_when
@@ -76,19 +76,23 @@ integer batchMult(integer n)         // observe uses the midpoint of the [min,ma
     return llRound(((float)llList2Integer(BATCH_MULT, i) + (float)llList2Integer(BATCH_MULT, i + 1)) / 2.0);
 }
 
+// Config is per active genre: ws:cfg:<ws:genre>:<Key>. Reset to neutral first so switching to a genre that
+// omits a key does not inherit the previous genre's value. Called per request (the active genre can change
+// between observes on a multi-tool bench).
 loadCfg()
 {
-    string b = llLinksetDataRead("ws:cfg:Batch");
+    BATCH_MULT = []; N_MAX = 0x7FFFFFFF;
+    string g = llLinksetDataRead("ws:genre");
+    string b = llLinksetDataRead("ws:cfg:" + g + ":Batch");
     if(b != ""){
         list bl = llParseString2List(b, [",", " "], []);
         integer bn = llGetListLength(bl);
         if(bn >= 2 && (bn % 2) == 0){
-            BATCH_MULT = [];
             integer bi;
             for(bi = 0; bi < bn; bi++) BATCH_MULT += (integer)llList2String(bl, bi);
         }
     }
-    string nm = llLinksetDataRead("ws:cfg:NMax");
+    string nm = llLinksetDataRead("ws:cfg:" + g + ":NMax");
     if(nm != "") N_MAX = (integer)nm;
 }
 
@@ -263,6 +267,7 @@ string consult(string snapshot)
     string countText = llLinksetDataRead("law:observations:count");
     if(countText == "") return "ERR|Observation data not loaded.";
     string genre = llLinksetDataRead("ws:genre");
+    loadCfg();                            // refresh batch/NMax for the active genre (may differ per request)
 
     clearAggregate();
     integer gi;
