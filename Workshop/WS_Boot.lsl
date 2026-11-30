@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Boot"
-#define SCRIPT_VERSION "v0.3.0"
+#define SCRIPT_VERSION "v0.3.1"
 #include "nexus_header"
 
 // WS_Boot — the Workshop's world/OPR gate. Counterpart of Nexus_Server's world plane.
@@ -91,14 +91,27 @@ masterLine(string line){
     if(h != -1) line = llStringTrim(llGetSubString(line, 0, h - 1), STRING_TRIM);
     if(line != "") gCfgQueue += line;
 }
-// fallback: first notecard whose name ends in CFG_SUFFIX (case-insensitive)
+// the master NC: a card named MASTER_NC with or without an extension (bench_master, bench_master.cfg, …)
+string findMaster(){
+    integer n = llGetInventoryNumber(INVENTORY_NOTECARD);
+    integer i;
+    for(i = 0; i < n; ++i){
+        string nm = llGetInventoryName(INVENTORY_NOTECARD, i);
+        string lo = llToLower(nm);
+        if(lo == MASTER_NC || llSubStringIndex(lo, MASTER_NC + ".") == 0) return nm;
+    }
+    return "";
+}
+// fallback: first notecard ending in CFG_SUFFIX that is NOT the master (case-insensitive)
 string firstCfgNC(){
     integer n = llGetInventoryNumber(INVENTORY_NOTECARD);
     integer sl = llStringLength(CFG_SUFFIX);
     integer i;
     for(i = 0; i < n; ++i){
         string nm = llGetInventoryName(INVENTORY_NOTECARD, i);
-        if(llStringLength(nm) >= sl && llToLower(llGetSubString(nm, -sl, -1)) == CFG_SUFFIX) return nm;
+        string lo = llToLower(nm);
+        if(llSubStringIndex(lo, MASTER_NC) != 0
+            && llStringLength(nm) >= sl && llGetSubString(lo, -sl, -1) == CFG_SUFFIX) return nm;
     }
     return "";
 }
@@ -153,10 +166,11 @@ startConfig(){
     llLinksetDataDelete(GENRES_KEY);
     gCfgQueue = []; gGenres = []; gCfgK = []; gCfgV = [];
     gCfgKeys = 0; gCfgLine = 0; gInMaster = FALSE;
-    if(llGetInventoryType(MASTER_NC) == INVENTORY_NOTECARD){   // master present: build the queue from it
+    string master = findMaster();                             // bench_master, with or without extension
+    if(master != ""){                                         // master present: build the queue from it
         gInMaster = TRUE;
-        gCfgName = MASTER_NC;
-        gCfgQ = llGetNotecardLine(MASTER_NC, 0);
+        gCfgName = master;
+        gCfgQ = llGetNotecardLine(master, 0);
         return;
     }
     string one = firstCfgNC();                                // fallback: a single .cfg
