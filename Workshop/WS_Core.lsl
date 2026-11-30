@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Core"
-#define SCRIPT_VERSION "v0.8.2"
+#define SCRIPT_VERSION "v0.8.3"
 #include "nexus_header"
 
 // WS_Core — the bench-side state machine. First slice: reservation (occupancy lock) + HUD provisioning
@@ -132,8 +132,9 @@ offerHud(key av){
     string g = llLinksetDataRead("ws:genre");              // active genre (pose-selected); config is per genre
     string single = (string)((integer)llLinksetDataRead("ws:cfg:" + g + ":SingleIngredient"));
     string keep   = (string)((integer)llLinksetDataRead("ws:cfg:" + g + ":AllowKeep"));
+    string atlas  = llLinksetDataRead("ws:cfg:" + g + ":Atlas");   // per-tool animation atlas name (HUD ROOT inventory); "" = HUD keeps its default
     llRegionSayTo(av, NX_HUD, "NX|OFFER|" + (string)llGetKey() + "|"
-        + llLinksetDataRead("state:session") + "|" + gModel + "|" + single + "|" + keep);
+        + llLinksetDataRead("state:session") + "|" + gModel + "|" + single + "|" + keep + "|" + atlas);
 }
 
 pingHolder(){

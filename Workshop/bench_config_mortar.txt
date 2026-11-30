@@ -8,6 +8,10 @@
 # A mortar runs the mortar laws ('grind' : leaf -> powder, and 'over').
 Genre = mortar
 
+# Per-tool HUD animation atlas: exact texture name in the worn HUD's ROOT inventory (NX_P1_Animation).
+# Pushed to the HUD at bind (ws:cfg:<genre>:Atlas -> NX|OFFER -> NX_P1_Animation). Omit to keep the HUD default.
+Atlas = atlas_chop        # TODO: remplacer par l'atlas d'animation du mortier quand il existe
+
 # -- Action axis (grinding) --------------------------------------------
 # The mortar's craft action is GRINDING, fed on the 'fab.grind' axis.
 Action = fab.grind        # intensity from HUD P1 active seconds
