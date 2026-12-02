@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "NX_P1_Animation"
-#define SCRIPT_VERSION "v0.2.4"
+#define SCRIPT_VERSION "v0.2.5"
 #include "nexus_header"
 
 // ROOT. P1 playback + active-time clock + atlas/button/progress bring-up for the worn HUD.
@@ -11,10 +11,10 @@
 // 918360 START/CONT/STOP: explicit preparation actions, unique non-null request id.
 // ACTION1 is CUT/CONT. ACTION2 is PAUSE -> P4 while active, TAKE while paused.
 // Explicit START on an already used preparation spoils it; CONT never restarts it.
-// Per-tool animation atlas. Default = chop; set at runtime by the SET_ATLAS link message (918319)
-// so one HUD serves several tools (cutting board, mortar, ...). The source of the name (bench at bind,
-// or the tool-select menu) is wired separately; until it fires, the fallback keeps current behaviour.
-string gAtlas = "atlas_chop";
+// Per-tool animation atlas, derived by convention from the active genre: <genre>_atlas_P1, where <genre>
+// is read from the HUD's hud:genre (set by NX_HudFace at bind). A SET_GENRE link message (918319) re-derives
+// it on a genre change. If <genre>_atlas_P1 is not in the HUD's inventory, the fallback below is kept.
+string gAtlas = "atlas_chop";   // fallback when no <genre>_atlas_P1 texture exists
 string CUT_BUTTON = "p1_action1";
 string SESSION_KEY = "mc:chop:session";
 float TICK = 0.25;
@@ -171,6 +171,18 @@ showVisuals()
     }
 }
 
+// Compose this page's atlas from the active genre (hud:genre): <genre>_atlas_P1, else the fallback.
+deriveAtlas()
+{
+    string genre = llLinksetDataRead("hud:genre");
+    string want = "atlas_chop";                       // fallback = current behaviour
+    if (genre != "")
+    {
+        string cand = genre + "_atlas_P1";
+        if (llGetInventoryType(cand) == INVENTORY_TEXTURE) want = cand;
+    }
+    gAtlas = want;
+}
 loadAtlas()
 {
     clock();
@@ -370,7 +382,7 @@ visualStatus(integer number, string text, key ticket)
 
 default
 {
-    state_entry() { nexusBoot(); restoreSession(); loadAtlas(); loadButtons(); loadProgress(); }
+    state_entry() { nexusBoot(); restoreSession(); deriveAtlas(); loadAtlas(); loadButtons(); loadProgress(); }
     touch_start(integer count)
     {
         integer i;
@@ -382,9 +394,11 @@ default
     {
         if (number == NEXUS_MEM_REPORT) { nexusMemReport(); return; }
         if (sender != llGetLinkNumber()) return;
-        if (number == 918319)   // SET_ATLAS: per-tool animation atlas (from the bench at bind, or the tool-select menu)
+        if (number == 918319)   // SET_GENRE: active genre changed -> re-derive <genre>_atlas_P1
         {
-            if (text != "" && text != gAtlas) { gAtlas = text; loadAtlas(); }   // switch tool -> reload its atlas
+            string prev = gAtlas;
+            deriveAtlas();
+            if (gAtlas != prev) loadAtlas();
             return;
         }
         if (number == 918412 && text == "RESET" && ticket == NULL_KEY)

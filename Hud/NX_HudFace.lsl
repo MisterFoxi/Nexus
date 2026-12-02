@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "NX_HudFace"
-#define SCRIPT_VERSION "v0.5.3"
+#define SCRIPT_VERSION "v0.5.4"
 #include "nexus_header"
 
 // NX_HudFace — the worn HUD's thin face toward the bench.
@@ -13,8 +13,8 @@
 // doubles as our HUD kind: we accept an OFFER only when its kind is our model.
 //   provisioning : bench -> av   NX|HUDQ|<bench>|<model>|<version>
 //                  av(HUD)-> bench NX|HUDA|<model>|<version>
-//   bind         : bench -> av    NX|OFFER|<bench>|<session>|<kind>|<single>|<keep>|<atlas>
-//                  (<atlas> = per-tool animation atlas name, from ws:cfg:<genre>:Atlas; relayed to NX_P1_Animation)
+//   bind         : bench -> av    NX|OFFER|<bench>|<session>|<kind>|<single>|<keep>|<genre>
+//                  (<genre> = active craft domain; stored in hud:genre, each page derives <genre>_atlas_P<n>)
 //                  av(HUD)-> bench NX|ACCEPT|<session>|<kind>
 //                  bench -> av     NX|BOUND|<session>
 //
@@ -27,7 +27,7 @@ integer BIND_INFO = 918260;            // -> HUD linkset: "<bench>|<session>" so
 integer DISCARD_REQ  = 918315;         // <- NX_P1_Animation (P1 DISCARD button): "DISCARD"
 integer DISCARD_DONE = 918317;         // -> HUD linkset: "DISCARD_DONE" closes every page
 integer CRAFTSTART_REQ = 918318;       // <- NX_P1_Animation: the cut has begun -> tell the bench (prep now "used")
-integer SET_ATLAS      = 918319;       // -> NX_P1_Animation: per-tool animation atlas name (from the OFFER)
+integer SET_GENRE      = 918319;       // -> page renderers: active genre changed, re-derive <genre>_atlas_P<n>
 
 string  gModel;                        // parsed model (name before " v") = our kind
 string  gVersion;                      // parsed version ("vX.Y.Z")
@@ -129,8 +129,9 @@ default
             string session = llList2String(f, 3);
             if(llList2String(f, 4) != gModel) return;        // not an offer for our kind
             gBench = bench; gSession = session;              // (single=f[5], keep=f[6] stored with the craft flow, later)
-            string atlas = llList2String(f, 7);              // per-tool animation atlas (ws:cfg:<genre>:Atlas); "" = keep default
-            if(atlas != "") llMessageLinked(LINK_THIS, SET_ATLAS, atlas, NULL_KEY);   // -> NX_P1_Animation swaps + reloads
+            string genre = llList2String(f, 7);              // active craft domain; the HUD derives its atlases from it
+            llLinksetDataWrite("hud:genre", genre);          // shared in the HUD linkset; pages read it to compose names
+            llMessageLinked(LINK_THIS, SET_GENRE, genre, NULL_KEY);   // -> page renderers re-derive their atlas
             llRegionSayTo(bench, NX_HUD, "NX|ACCEPT|" + session + "|" + gModel);
             return;
         }

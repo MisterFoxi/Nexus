@@ -8,10 +8,6 @@
 # A cutting tool runs the cutting_board laws (e.g. 'cut' : plant -> leaf).
 Genre = cutting_board
 
-# Per-tool HUD animation atlas: exact texture name in the worn HUD's ROOT inventory (NX_P1_Animation).
-# Pushed to the HUD at bind (ws:cfg:<genre>:Atlas -> NX|OFFER -> NX_P1_Animation). Omit to keep the HUD default.
-Atlas = atlas_chop
-
 MaxEffect = 50
 FluxAbs = 1              # natural per-axis variation (+/-), 0 = fixed axes
 

@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Core"
-#define SCRIPT_VERSION "v0.8.3"
+#define SCRIPT_VERSION "v0.9.0"
 #include "nexus_header"
 
 // WS_Core — the bench-side state machine. First slice: reservation (occupancy lock) + HUD provisioning
@@ -38,6 +38,7 @@ integer STOCK_DISCARD_REQ = 918252;    // -> WS_Stock: purge a held product SID 
 integer FORGE_CACHED      = 918432;    // -> WS_Take: forge from the cached last-known snapshot (validate on leave)
 float   HEARTBEAT = 5.0;               // seconds between holder-HUD pings while locked
 integer MISS_MAX  = 3;                 // consecutive unanswered pings before the bench frees itself (~15 s)
+integer UPD_CHAN  = -7483213;          // updater discovery channel (OpenCollar INIT_CHANNEL); owner "Update" menu
 
 // LSD (shared linkset): state:lock = holder key ("" free), state:lockname, state:craft "0"/"1",
 //                       state:session = bind/craft session (ticket).
@@ -55,7 +56,10 @@ integer gGiven;                        // reference HUD already handed to this h
 
 integer gDlgChan;
 key     gDlgAv = NULL_KEY;
-string  gDlgKind;                      // "force" | "locker" | "held" | "resume"
+string  gDlgKind;                      // "force" | "locker" | "held" | "owner"
+
+integer gUpdL;                         // update-discovery listen handle (0 = none)
+integer gUpdDL;                        // unix deadline for update discovery (0 = none)
 
 // ---- take: forge the product, HOLD it on the bench, collect into a récipient (socle §7) ----
 // The product is a server stock SID; the bench keeps its reference in state:held until the lot is collected
@@ -132,9 +136,10 @@ offerHud(key av){
     string g = llLinksetDataRead("ws:genre");              // active genre (pose-selected); config is per genre
     string single = (string)((integer)llLinksetDataRead("ws:cfg:" + g + ":SingleIngredient"));
     string keep   = (string)((integer)llLinksetDataRead("ws:cfg:" + g + ":AllowKeep"));
-    string atlas  = llLinksetDataRead("ws:cfg:" + g + ":Atlas");   // per-tool animation atlas name (HUD ROOT inventory); "" = HUD keeps its default
+    // The bench only announces the ACTIVE GENRE (domain); the HUD derives its own atlas names by
+    // convention (<genre>_atlas_P<n>) per page. No atlas name is resolved here.
     llRegionSayTo(av, NX_HUD, "NX|OFFER|" + (string)llGetKey() + "|"
-        + llLinksetDataRead("state:session") + "|" + gModel + "|" + single + "|" + keep + "|" + atlas);
+        + llLinksetDataRead("state:session") + "|" + gModel + "|" + single + "|" + keep + "|" + g);
 }
 
 pingHolder(){
@@ -386,6 +391,53 @@ transition(string ev, key who, string data){
     status();
 }
 
+// ================= Script update (owner-triggered OpenCollar handshake) =================
+// Owner picks "Update" in the touch menu -> whisper UPDATE on UPD_CHAN and listen for a nearby updater box.
+// This embeds the DM_UpdateSeed behaviour behind the button (no seed script to drop): on the updater's
+// "-.. ---|..." reply the bench sets a random remote-script-access PIN and answers "ready|<pin>", which lets
+// the updater llRemoteLoadScriptPin the shim and replace the scripts. No updater in range within 20 s -> give up.
+updStop(){
+    if(gUpdL){ llListenRemove(gUpdL); gUpdL = 0; }
+    gUpdDL = 0;
+    if(llLinksetDataRead("state:lock") == "") llSetTimerEvent(0.0);   // leave the heartbeat timer alone if locked
+}
+updStart(key av){
+    if(av != llGetOwner()) return;                                    // owner-only maintenance
+    if(gUpdL) llListenRemove(gUpdL);
+    gUpdL = llListen(UPD_CHAN, "", NULL_KEY, "");
+    gUpdDL = llGetUnixTime() + 20;
+    if(llLinksetDataRead("state:lock") == "") llSetTimerEvent(HEARTBEAT);   // drive the timeout; heartbeat already runs when locked
+    llWhisper(UPD_CHAN, "UPDATE|" + SCRIPT_VERSION);
+    llOwnerSay("[Nexus] WS_Core: searching for an updater nearby...");
+}
+
+// The real (non-owner) touch behaviour, factored out so the owner menu can defer to it via "Use bench".
+touchNormal(key av){
+    string holder = llLinksetDataRead("state:lock");
+    if(holder == ""){
+        if(llLinksetDataRead("state:held") != ""){     // free but holding a product -> collect / jeter / conserver
+            gDlgAv = av; gDlgKind = "held";
+            llDialog(av, "A product is waiting on this bench.\nDiscard it, or keep it (choose a container)?",
+                ["Discard", "Keep"], gDlgChan);
+            return;
+        }
+        transition("touch_free", av, ""); return;
+    }
+    if((key)holder == av){                             // the holder
+        if(!gBound){ pingHolder(); llRegionSayTo(av, 0, "[Nexus] Linking your HUD..."); return; }
+        gDlgAv = av; gDlgKind = "locker";
+        llDialog(av, "You hold this bench.\nRelease it (take/discard your work)?", ["Release", "Close"], gDlgChan);
+        return;
+    }
+    key hk = (key)holder;                              // locked by someone else
+    if(inRegion(hk)){
+        llRegionSayTo(av, 0, "[Nexus] Bench in use by " + llLinksetDataRead("state:lockname") + ".");
+    } else {
+        gDlgAv = av; gDlgKind = "force";
+        llDialog(av, llLinksetDataRead("state:lockname") + " seems away.\nForce allocation?", ["Force", "Cancel"], gDlgChan);
+    }
+}
+
 default
 {
     state_entry()
@@ -439,35 +491,27 @@ default
     {
         key av = llDetectedKey(0);
         if(!ready()){ llRegionSayTo(av, 0, "[Nexus] Bench not ready (still booting)."); return; }
-        string holder = llLinksetDataRead("state:lock");
-        if(holder == ""){
-            if(llLinksetDataRead("state:held") != ""){     // free but holding a product -> collect / jeter / conserver
-                gDlgAv = av; gDlgKind = "held";
-                llDialog(av, "A product is waiting on this bench.\nDiscard it, or keep it (choose a container)?",
-                    ["Discard", "Keep"], gDlgChan);
-                return;
-            }
-            // A started craft left behind was validated on leave (forge-on-leave) and is now a held product,
-            // handled by the branch above. A bare craft=1 here means no known stage to forge from; just take it.
-            transition("touch_free", av, ""); return;
-        }
-        if((key)holder == av){                             // the holder
-            if(!gBound){ pingHolder(); llRegionSayTo(av, 0, "[Nexus] Linking your HUD..."); return; }
-            gDlgAv = av; gDlgKind = "locker";
-            llDialog(av, "You hold this bench.\nRelease it (take/discard your work)?", ["Release", "Close"], gDlgChan);
+        if(av == llGetOwner()){                            // owner: maintenance menu in front of normal use
+            gDlgAv = av; gDlgKind = "owner";
+            llDialog(av, "[Nexus] Bench menu.\n\"Update\" looks for an updater nearby.", ["Use bench", "Update"], gDlgChan);
             return;
         }
-        key hk = (key)holder;                              // locked by someone else
-        if(inRegion(hk)){
-            llRegionSayTo(av, 0, "[Nexus] Bench in use by " + llLinksetDataRead("state:lockname") + ".");
-        } else {
-            gDlgAv = av; gDlgKind = "force";
-            llDialog(av, llLinksetDataRead("state:lockname") + " seems away.\nForce allocation?", ["Force", "Cancel"], gDlgChan);
-        }
+        touchNormal(av);
     }
 
     listen(integer chan, string nm, key id, string msg)
     {
+        if(chan == UPD_CHAN){                              // updater discovery (owner-triggered)
+            if(llGetOwnerKey(id) != llGetOwner()) return;
+            if(llSubStringIndex(msg, "-.. ---|") == 0){    // an updater answered -> hand it the PIN
+                integer pin = (integer)llFrand(99999998.0) + 1;
+                llSetRemoteScriptAccessPin(pin);
+                llRegionSayTo(id, UPD_CHAN, "ready|" + (string)pin);
+                llOwnerSay("[Nexus] WS_Core: updater found - applying update...");
+                updStop();
+            }
+            return;
+        }
         if(chan == NX_HUD){
             list f = llParseStringKeepNulls(msg, ["|"], []);
             if(llList2String(f, 0) != "NX") return;
@@ -519,21 +563,30 @@ default
             return;
         }
         if(chan == gDlgChan && id == gDlgAv){
-            if(gDlgKind == "force" && msg == "Force") transition("force", gDlgAv, "");
-            else if(gDlgKind == "locker" && msg == "Release") transition("leave", gDlgAv, "");
-            else if(gDlgKind == "held"){
-                if(msg == "Keep") transition("resume", gDlgAv, "");       // -> COLLECTING (reopens P3 on re-bind)
-                else if(msg == "Discard") transition("discard_held", gDlgAv, "");
+            string kind = gDlgKind; key dav = gDlgAv;
+            gDlgAv = NULL_KEY; gDlgKind = "";                             // clear first: handlers below may re-open a dialog
+            if(kind == "force" && msg == "Force") transition("force", dav, "");
+            else if(kind == "locker" && msg == "Release") transition("leave", dav, "");
+            else if(kind == "held"){
+                if(msg == "Keep") transition("resume", dav, "");          // -> COLLECTING (reopens P3 on re-bind)
+                else if(msg == "Discard") transition("discard_held", dav, "");
             }
-            gDlgAv = NULL_KEY; gDlgKind = "";
+            else if(kind == "owner"){
+                if(msg == "Update") updStart(dav);
+                else if(msg == "Use bench") touchNormal(dav);             // defer to the normal touch flow
+            }
             return;
         }
     }
 
-    timer()   // heartbeat while locked
+    timer()   // heartbeat while locked, and/or update-discovery timeout
     {
+        if(gUpdDL && llGetUnixTime() >= gUpdDL){           // no updater answered in time
+            updStop();
+            llOwnerSay("[Nexus] WS_Core: no updater detected nearby.");
+        }
         string holder = llLinksetDataRead("state:lock");
-        if(holder == ""){ llSetTimerEvent(0.0); return; }
+        if(holder == ""){ if(!gUpdDL) llSetTimerEvent(0.0); return; }
         if(!gPingAck){
             ++gMisses;
             if(!gBound && !gGiven){ giveHud((key)holder); gGiven = TRUE; }   // provision once while unbound
@@ -548,3 +601,6 @@ default
 // REVIEW: 2026-11-19 — freeLock keeps a pending craft+session; acquire() does not yet prompt take/discard
 //   for an inherited craft (no craft tracking on the bench yet). Wire with the craft flow.
 // REVIEW: 2026-11-19 — HEARTBEAT=5 s, MISS_MAX=3 -> ~15 s to free after HUD removal; tune as needed.
+// REVIEW: 2026-12-02 — v0.9.0: owner "Update" menu embeds the OpenCollar seed handshake (UPD_CHAN -7483213,
+//   whisper UPDATE / listen "-.. ---|" -> SetRemoteScriptAccessPin + "ready|<pin>"). Owner-only; non-owner
+//   touch unchanged (touchNormal). Update timeout rides the heartbeat/own timer (gUpdDL, 20 s).
