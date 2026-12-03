@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "NX_HudFace"
-#define SCRIPT_VERSION "v0.5.4"
+#define SCRIPT_VERSION "v0.6.0"
 #include "nexus_header"
 
 // NX_HudFace — the worn HUD's thin face toward the bench.
@@ -142,6 +142,15 @@ default
             gBound = TRUE;
             llMessageLinked(LINK_SET, BIND_INFO, (string)gBench + "|" + gSession, NULL_KEY);
             llOwnerSay("[Nexus] HUD bound to the bench.");
+            return;
+        }
+
+        if(verb == "SETGENRE"){                             // bench pushed a new active genre (pose change)
+            if(id != gBench || gSession == "") return;       // only the bound bench, current session
+            if(llList2String(f, 2) != gSession) return;
+            string ng = llList2String(f, 3);
+            llLinksetDataWrite("hud:genre", ng);
+            llMessageLinked(LINK_THIS, SET_GENRE, ng, NULL_KEY);   // -> page renderers re-derive their atlas
             return;
         }
 

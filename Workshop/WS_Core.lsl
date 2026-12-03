@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Core"
-#define SCRIPT_VERSION "v0.9.1"
+#define SCRIPT_VERSION "v0.9.2"
 #include "nexus_header"
 
 // WS_Core — the bench-side state machine. First slice: reservation (occupancy lock) + HUD provisioning
@@ -423,6 +423,11 @@ default
             else if(str == "stand"){
                 key h = (key)llLinksetDataRead("state:lock");
                 if(h != NULL_KEY) transition("leave", h, "");    // same validate-on-leave as a HUD-gone free
+            }
+            else if(str == "genre"){                         // pose changed -> push the new active genre to the bound HUD
+                key gh = (key)llLinksetDataRead("state:lock");
+                if(gh != NULL_KEY)
+                    llRegionSayTo(gh, NX_HUD, "NX|SETGENRE|" + llLinksetDataRead("state:session") + "|" + llLinksetDataRead("ws:genre"));
             }
             return;
         }

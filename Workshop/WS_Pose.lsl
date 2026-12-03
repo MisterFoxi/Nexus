@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Pose"
-#define SCRIPT_VERSION "v0.3.0"
+#define SCRIPT_VERSION "v0.4.0"
 #include "nexus_header"
 
 // WS_Pose — the pose-driven coordinator for an AVsitter multi-tool bench served by ONE WB stack.
@@ -53,8 +53,13 @@ default
                 gRezzed = TRUE;
             }
             integer i = llListFindList(POSE_GENRE, [pose]);   // set the active genre on a tool pose
-            if(i != -1 && (i & 1) == 0)
-                llLinksetDataWrite("ws:genre", llList2String(POSE_GENRE, i + 1));
+            if(i != -1 && (i & 1) == 0){
+                string ng = llList2String(POSE_GENRE, i + 1);
+                if(ng != llLinksetDataRead("ws:genre")){      // genre actually changed -> update + push to the HUD
+                    llLinksetDataWrite("ws:genre", ng);
+                    llMessageLinked(LINK_THIS, WS_SEAT, "genre", NULL_KEY);   // WS_Core forwards NX|SETGENRE to the bound HUD
+                }
+            }
             return;
         }
         if((num == 90065 && (integer)msg == SITTER) || num == 90030){   // sitter stands / swaps
