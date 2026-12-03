@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Core"
-#define SCRIPT_VERSION "v0.8.4"
+#define SCRIPT_VERSION "v0.9.1"
 #include "nexus_header"
 
 // WS_Core — the bench-side state machine. First slice: reservation (occupancy lock) + HUD provisioning
@@ -36,6 +36,7 @@ integer OUTPUT_DONE       = 918441;    // <- WS_Output: CONFIG dispatched ("OK|<
 integer OUTPUT_GIVE       = 918442;    // -> WS_Output: hand source mesh(es) to the holder (give/harvest)
 integer STOCK_DISCARD_REQ = 918252;    // -> WS_Stock: purge a held product SID on the server
 integer FORGE_CACHED      = 918432;    // -> WS_Take: forge from the cached last-known snapshot (validate on leave)
+integer WS_SEAT           = 918253;    // <- WS_Pose (AVsitter): "sit"/"stand" -> reserve on sit, free on stand
 float   HEARTBEAT = 5.0;               // seconds between holder-HUD pings while locked
 integer MISS_MAX  = 3;                 // consecutive unanswered pings before the bench frees itself (~15 s)
 
@@ -413,6 +414,18 @@ default
     {
         if(num == WS_OPR){ gReady = TRUE; status(); return; }
         if(num == NEXUS_MEM_REPORT){ nexusMemReport(); return; }
+        if(num == WS_SEAT){                             // sit/stand from WS_Pose (AVsitter)
+            if(!ready()) return;
+            if(str == "sit"){
+                transition("touch_free", id, "");            // FREE -> RESERVED, HELD -> COLLECTING, else no-op
+                gGiven = TRUE;                               // HUD provided by AVsitter on sit: don't re-give the inventory copy
+            }
+            else if(str == "stand"){
+                key h = (key)llLinksetDataRead("state:lock");
+                if(h != NULL_KEY) transition("leave", h, "");    // same validate-on-leave as a HUD-gone free
+            }
+            return;
+        }
         if(num == EVAL_TAKE_RES){                       // WS_Take result; id = holder (may be gone on forge-on-leave)
             transition("take", id, str);
             return;

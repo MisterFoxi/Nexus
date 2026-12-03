@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Pose"
-#define SCRIPT_VERSION "v0.2.0"
+#define SCRIPT_VERSION "v0.3.0"
 #include "nexus_header"
 
 // WS_Pose — the pose-driven coordinator for an AVsitter multi-tool bench served by ONE WB stack.
@@ -20,6 +20,7 @@
 // (see ws:genres). A pose not listed (e.g. the idle Stand) keeps the HUD and leaves the genre unchanged.
 
 integer PROP_REZ    = 90220;            // -> [AV]prop controller: "<trigger>" rez / "remprop_<trigger>" remove
+integer WS_SEAT     = 918253;           // -> WS_Core: "sit" (reserve) / "stand" (free), avatar key in id
 string  HUD_TRIGGER = "Hud";            // the generic HUD's AVpos PROP trigger_name
 integer SITTER      = 0;                // AVsitter seat this bench uses; -1 = any seat
 
@@ -48,6 +49,7 @@ default
 
             if(!gRezzed){                               // ensure the generic HUD is attached while seated
                 llMessageLinked(LINK_THIS, PROP_REZ, HUD_TRIGGER, id);
+                llMessageLinked(LINK_THIS, WS_SEAT, "sit", id);   // tell WS_Core to reserve for this sitter
                 gRezzed = TRUE;
             }
             integer i = llListFindList(POSE_GENRE, [pose]);   // set the active genre on a tool pose
@@ -58,6 +60,7 @@ default
         if((num == 90065 && (integer)msg == SITTER) || num == 90030){   // sitter stands / swaps
             if(gRezzed){
                 llMessageLinked(LINK_THIS, PROP_REZ, "remprop_" + HUD_TRIGGER, id);
+                llMessageLinked(LINK_THIS, WS_SEAT, "stand", NULL_KEY);   // tell WS_Core to free the bench
                 gRezzed = FALSE;
             }
             return;
