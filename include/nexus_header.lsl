@@ -1,12 +1,12 @@
-// nexus_header.lsl — shared boot banner + on-demand memory report.
-// #include at the top of every Nexus script. See CONVENTIONS.md §3-§4.
+// nexus_header.lsl - shared boot banner + on-demand memory report.
+// #include at the top of every Nexus script. See CONVENTIONS.md sec.3-sec.4.
 //
 // Define BEFORE the #include:
 //   #define SCRIPT_NAME    "Nexus_Server"   ; label shown in the banner
 //   #define SCRIPT_VERSION "v0.1.0"
 //   #include "nexus_header"
 //
-// The date is automatic (__DATE__, build date) — scripts do NOT declare SCRIPT_DATE.
+// The date is automatic (__DATE__, build date) - scripts do NOT declare SCRIPT_DATE.
 // Include guards are automatic, so this file needs no manual #ifndef guard.
 //
 // Then: call nexusBoot() first in state_entry(), and route NEXUS_MEM_REPORT to
@@ -23,7 +23,7 @@ integer nexusMem()
     return free;
 }
 
-// Boot banner — call FIRST in state_entry().
+// Boot banner - call FIRST in state_entry().
 // heap = this script's free Mono memory; lsd = free bytes in the linkset datastore (shared).
 nexusBoot()
 {
@@ -33,11 +33,12 @@ nexusBoot()
         + " | lsd " + (string)llLinksetDataAvailable() + " b free");
 }
 
-// On-demand report — call from link_message when num == NEXUS_MEM_REPORT.
+// On-demand report - call from link_message when num == NEXUS_MEM_REPORT.
 nexusMemReport()
 {
     integer free = nexusMem();
-    llOwnerSay("[Nexus] " + SCRIPT_NAME + " heap " + (string)free
+    llOwnerSay("[Nexus] " + SCRIPT_NAME + " " + SCRIPT_VERSION
+        + " heap " + (string)free
         + " b | observed min " + (string)gNexusMinFree + " b"
         + " | lsd " + (string)llLinksetDataAvailable() + " b free");
 }

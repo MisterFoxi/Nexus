@@ -33,7 +33,6 @@ The bench-side state machine. **Current slice:** occupancy lock (reservation) + 
 | v0.7.11 | 2026-11-26 | **removed `state:heldby`** (no reader left after dropping the name from the text and the held dialog). |
 | v0.8.0 | 2026-11-26 | **FSM groundwork**: explicit persisted `state:phase` + boot derivation from the legacy `(lock, craft, held)` tuple (migrates live benches); `transition()` added but unwired. Heap 23590→20518 b (≈3 KB). |
 | v0.8.1 | 2026-11-26 | **FSM wired**: every handler (touch / listen / link_message / timer + dialogs) folds onto `transition()`; primitives kept (it calls them). `derivePhase()` covers settled tuples, `FORGING` set explicitly (no stable tuple). **§57 fixed** (FORGING branch in `status()` → "product waiting", no more "bench FREE" flash on forge-on-leave). Removed `release()` (→ `leave`). Confirmed in-world: finishing/discarding a craft **keeps the lock** (→ RESERVED, idle); the bench frees only on leave. |
-| v0.9.0 | 2026-12-02 | **owner Update menu**: owner touch opens a maintenance dialog `[Use bench, Update]`; non-owner touch unchanged (behaviour factored into `touchNormal()`). `Update` embeds the OpenCollar `DM_UpdateSeed` handshake (no seed script to drop): whisper `UPDATE\|<ver>` on `UPD_CHAN = -7483213`, listen for an updater's `-.. ---\|...` reply → `llSetRemoteScriptAccessPin(rnd)` + `ready\|<pin>` so the updater box can `llRemoteLoadScriptPin` the shim. 20 s timeout (`gUpdDL`) rides the heartbeat/own timer; "no updater" owner message on miss. (Version jumped from the in-world v0.8.4; 0.8.2–0.8.4 not logged in this fiche.) |
 
 ## Dependencies
 
@@ -62,9 +61,6 @@ The bench-side state machine. **Current slice:** occupancy lock (reservation) + 
 | out | link `918250 STOCK_RELEASE_REQ` / `918251 STOCK_COMMIT_REQ` | ticket, holder | discard-return / discard-consume → WS_Stock |
 | in | link `WS_OPR` (970110) | `OPR\|<ver>` | mark ready (accept reservations) |
 | in | link `970290` | — | memory report |
-| in | `touch_start` (owner) | avatar == owner | maintenance dialog `[Use bench, Update]`; `Use bench` → `touchNormal()` (normal flow), `Update` → `updStart()` |
-| out | `UPDATE\|<ver>` (UPD_CHAN -7483213) | version | updater discovery whisper (owner-triggered) |
-| in | `-.. ---\|...` (UPD_CHAN, from updater) | — | updater present → set remote-script PIN + `ready\|<pin>` → update applies |
 
 ## Behaviour notes
 
@@ -78,7 +74,6 @@ The bench-side state machine. **Current slice:** occupancy lock (reservation) + 
 
 - [ ] 2026-11-19 — version match is exact; a semver `>=` compare would avoid re-giving a newer HUD.
 - [ ] 2026-11-19 — `llSetText` shared with WS_Boot (socle §6); WS_HMI will own the text layer.
-- [ ] 2026-12-02 — the owner Update menu lives in WS_Core; when WS_HMI takes over the touch/dialog layer, move the `[Use bench, Update]` menu + `updStart/updStop` there and keep WS_Core's `UPD_CHAN` listen/handshake.
 - [x] 2026-11-25 — **TAKE** wired (forge `COMMIT|OUT` → held → collect into récipient → close).
 - [x] 2026-11-26 — **floating text lag at validate-on-leave fixed** (v0.8.1): `status()` shows "product waiting" whenever `state:phase == FORGING`, so the forge-on-leave window no longer flashes "bench FREE".
 - [ ] 2026-11-25 — after a **Keep** (held product), the reserved basket isn't re-pushed to SELECTED (HUD mirror empty on re-bind); add a basket re-sync from the bench.
