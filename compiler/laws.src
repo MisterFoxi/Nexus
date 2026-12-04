@@ -52,8 +52,7 @@ law mince
     react
     set   meta.stage = minced      # refine only (no x qty) ; minced = terminal on the board
 
-# The current material stage supplies the starting point. Active cutting time
-# supplies fab.grind (fineness) directly, without changing stock.
+
 law observe_plant
     when meta.stage is plant
     observe
