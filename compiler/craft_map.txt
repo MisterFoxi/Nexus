@@ -4,6 +4,10 @@
 === A. TAXONOMY ===
 beast
     verr
+firewood
+    oak (chene)
+    pine (pin)
+    straw (paille)
 liquid
     oil
     water
@@ -24,7 +28,7 @@ groups:
     salad : leaf_plant, root
     cuttable : leaf_plant, root
 
-meta.stage values: plant, chopped, minced, twig, leaf, powder, essence, pils, poultice, seed, sprout, mature, withered, harvested, sliced, fried, brine, saline_iv
+meta.stage values: plant, chopped, minced, twig, leaf, powder, essence, pils, poultice, seed, sprout, mature, withered, harvested, sliced, fried, log, brine, saline_iv
 
 === B. CRAFT FLOW (stage/taxonomy transitions, by station) ===
 

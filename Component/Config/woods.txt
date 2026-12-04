@@ -1,0 +1,5 @@
+name=Oak log
+taxonomy=oak
+stage=log          # requires 'log' added to meta.stage
+quantity=20
+lifetime=0         # 0 = unlimited; dies only when stock is consumed

@@ -74,6 +74,22 @@ species willow : tree
         axis org.bitter = 2
         
 
+class firewood                   # base solid fuel (generic, weak)
+    axis org.energy = 10             # meager floor
+    axis org.combustibility = 4      # steady floor
+
+class oak : firewood             # dense hardwood: long, warm
+    aka  chene
+    axis org.energy = 70             # => 80  (rich); combustibility stays 4 (steady)
+
+class pine : firewood            # resinous softwood: quick
+    aka  pin
+    axis org.energy = 20             # => 30  (modest)
+    axis org.combustibility = 3      # => 7   (fierce)
+
+class straw : firewood           # tinder: brief flare
+    aka  paille
+    axis org.combustibility = 5      # => 9   (fierce); energy stays 10 (meager)
 
 class root
     axis org.sweet = 1            # was org.taste=-1 (faintly sweet) before the taste refactor

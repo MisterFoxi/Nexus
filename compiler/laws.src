@@ -262,6 +262,44 @@ law poultice
     set   meta.stage = poultice
     scale act.fluidifying x1.5         # the liquid "binds" the paste, e.g.
 
+@fire
+# Fire-state descriptions only (reserve/stoking/heat output are bench-side).
+# The bench injects into the observe snapshot: its CURRENT combustibility (flame)
+# and its CURRENT reserve mapped onto org.energy (fuel left). Each matching law's
+# describe is concatenated in source order -> flame first, then fuel, as one line.
+
+# --- flame (from combustibility) ---
+law observe_fierce
+    when org.combustibility is fierce
+    observe
+    describe "The fire roars,"
+
+law observe_steady
+    when org.combustibility is steady
+    observe
+    describe "The fire burns steadily,"
+
+law observe_smolder
+    when org.combustibility is smolder
+    observe
+    describe "only embers glow,"
+
+# --- fuel remaining (from reserve -> org.energy) ---
+law observe_fuel_rich
+    when org.energy is rich
+    observe
+    describe "well stocked with fuel."
+
+law observe_fuel_modest
+    when org.energy is modest
+    observe
+    describe "burning through its fuel."
+
+law observe_fuel_meager
+    when org.energy is meager
+    observe
+    describe "and almost out of fuel."
+    
 
 @alambic
 law distill_water                # potable water -> sterile (medical purification; the "knowledge" lever)
