@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Core2"
-#define SCRIPT_VERSION "v0.2.0"
+#define SCRIPT_VERSION "v0.3.0"
 #include "nexus_header"
 
 // WS_Core (firepit) — firepit coordinator. COPY of Classic/WS_Core modified for a heat station.
@@ -18,6 +18,7 @@
 //
 // Wire (worn HUD, NX_HUD):  provisioning/bind as Classic, plus
 //   wornHUD -> fire : NX|STOKE|<session>|<snapshotEsc>   (fuel basket snapshot; same shape as a TAKE)
+//   wornHUD -> fire : NX|DAMP|<session>|OFF|LOW|MED|OPEN  (draft: caps the effective combustibility)
 // Wire (cauldron, NX_LINK, proximity):
 //   cauldron -> fire : NX|HEAT?|<nonce>
 //   fire -> cauldron : NX|HEAT|<nonce>|<thermalBand>
@@ -38,6 +39,10 @@ integer gBurnScale = 60;               // seconds of burn per 1 energy drained a
 integer gTm0 = 8;                      // combToThermal: smolder band -> fab.thermal intensity
 integer gTm1 = 13;                     // steady band
 integer gTm2 = 20;                     // fierce band
+
+// --- draft / damper: caps the EFFECTIVE combustibility (heat AND burn-rate together). 4 settings. ---
+integer DAMP_OFF = 0; integer DAMP_LOW = 2; integer DAMP_MED = 5; integer DAMP_OPEN = 10;
+integer DAMP_DEFAULT = 2;              // Low — gentle ignition (the fire opens at low)
 
 // LSD (shared linkset): state:lock, state:lockname, state:session (bind/stoke ticket), state:phase.
 //   Fire state: state:reserve, state:comb, state:stoke_ts  (persist; NOT touched by freeLock — the fire
@@ -81,12 +86,39 @@ loadFireCfg(){
     }
 }
 
+// Current draft cap (unset -> Low, the ignition default). Map a HUD level name to its cap.
+integer damper(){
+    string ds = llLinksetDataRead("state:damper");
+    if(ds == "") return DAMP_DEFAULT;
+    return (integer)ds;
+}
+integer dampCap(string lvl){
+    if(lvl == "OFF")  return DAMP_OFF;
+    if(lvl == "MED")  return DAMP_MED;
+    if(lvl == "OPEN") return DAMP_OPEN;
+    return DAMP_LOW;                        // "LOW" / anything else
+}
+string draftWord(){
+    integer d = damper();
+    if(d <= DAMP_OFF) return "shut";
+    if(d <= DAMP_LOW) return "low";
+    if(d <= DAMP_MED) return "med";
+    return "open";
+}
+// Effective combustibility = min(stored comb, draft cap). Drives BOTH the drain rate and the heat band.
+integer effComb(){
+    integer c = (integer)llLinksetDataRead("state:comb");
+    integer d = damper();
+    if(c > d) return d;
+    return c;
+}
+
 // Energy left right now, derived from the stored reserve and the time since the last stoke. Pure read;
-// only stoke rebases (writes reserve + stoke_ts). Drain = comb * elapsed / gBurnScale (ws:cfg BurnScale).
+// only stoke/setDamper rebase (write reserve + stoke_ts). Drain = effComb * elapsed / gBurnScale.
 integer reserveNow(){
     integer r = (integer)llLinksetDataRead("state:reserve");
     if(r <= 0) return 0;
-    integer c = (integer)llLinksetDataRead("state:comb");
+    integer c = effComb();
     integer ts = (integer)llLinksetDataRead("state:stoke_ts");
     if(c <= 0 || ts <= 0) return r;
     integer elapsed = llGetUnixTime() - ts;
@@ -105,6 +137,13 @@ integer combToThermal(integer c){
     return 0;                 // out
 }
 
+// Freeze the reserve at the current effective combustibility and reset the clock. MUST be called before any
+// change that alters effComb (stoke, draft change), else the new rate would apply retroactively since stoke_ts.
+rebaseReserve(){
+    llLinksetDataWrite("state:reserve", (string)reserveNow());
+    llLinksetDataWrite("state:stoke_ts", (string)llGetUnixTime());
+}
+
 armTimer(){
     if(llLinksetDataRead("state:lock") != "") llSetTimerEvent(HEARTBEAT);
     else if(reserveNow() > 0) llSetTimerEvent(COOL_TICK);
@@ -117,14 +156,23 @@ status(){
     string st;
     if(r <= 0) st = "cold (unlit)";
     else {
-        integer c = (integer)llLinksetDataRead("state:comb");
+        integer c = effComb();
         string flame = "embers";
         if(c >= 7) flame = "roaring"; else if(c >= 3) flame = "steady";
-        st = flame + " - fuel " + (string)r;
+        st = flame + " - fuel " + (string)r + " | draft " + draftWord();
     }
     string h = llLinksetDataRead("state:lock");
     if(h != "") llSetText("Nexus fire - " + st + "\n(stoking: " + llLinksetDataRead("state:lockname") + ")", <1.0,0.6,0.2>, 1.0);
     else llSetText("Nexus fire - " + st, <1.0,0.6,0.2>, 1.0);
+}
+
+// Set the draft (owner regulates the fire). Rebase at the OLD cap first, then apply the new one. No fuel,
+// no session rotation. Draft 0 (shut) = banked: no heat, no drain, the reserve is preserved.
+setDamper(string lvl){
+    rebaseReserve();
+    llLinksetDataWrite("state:damper", (string)dampCap(lvl));
+    status();
+    armTimer();
 }
 
 parseHud(){
@@ -369,7 +417,7 @@ default
             list q = llParseStringKeepNulls(msg, ["|"], []);
             if(llList2String(q, 0) != "NX" || llList2String(q, 1) != "HEAT?") return;
             integer band = 0;
-            if(reserveNow() > 0) band = combToThermal((integer)llLinksetDataRead("state:comb"));
+            if(reserveNow() > 0) band = combToThermal(effComb());
             llRegionSayTo(id, NX_LINK, "NX|HEAT|" + llList2String(q, 2) + "|" + (string)band);
             return;
         }
@@ -388,6 +436,11 @@ default
             if(verb == "DISCARD"){                          // drop the basket before stoking, keep the lock
                 if(llList2String(f, 2) != llLinksetDataRead("state:session")) return;
                 transition("discard", (key)holder, "");
+                return;
+            }
+            if(verb == "DAMP"){                             // owner regulates the draft: OFF|LOW|MED|OPEN
+                if(llList2String(f, 2) != llLinksetDataRead("state:session")) return;
+                setDamper(llList2String(f, 3));
                 return;
             }
             if(verb == "HUDA"){                             // heartbeat answer
@@ -441,3 +494,5 @@ default
 // REVIEW: 2026-12-04 — org.combustibility mixing = energy-weighted blend; revisit if it feels wrong.
 // REVIEW: 2026-12-04 — @fire observe_* laws not wired here yet (status text is computed directly); wire via WS_Eval with the HUD step.
 // REVIEW: 2026-12-04 — NX_LINK pairing is proximity only (nearest fire answers); no bind. Ambiguous with two adjacent fires.
+// REVIEW: 2026-12-07 — v0.3.0 draft/damper: caps effComb (heat+rate linked), 4 settings OFF/LOW/MED/OPEN, opens at LOW.
+//   setDamper rebases the reserve before changing the cap. Draft shut = banked (no heat, no drain). HUD control page TBD.
