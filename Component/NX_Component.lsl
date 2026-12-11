@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "Nexus_Component"
-#define SCRIPT_VERSION "v0.2.1"
+#define SCRIPT_VERSION "v0.3.0"
 #include "nexus_header.lsl"
 
 // Nexus component — full component, stock CLIENT of Nexus_Server. See dev/stock-protocol.md.
@@ -375,10 +375,11 @@ default
                 list ol = llParseStringKeepNulls(organs, ["^"], []); integer oi;
                 for(oi = 0; oi < llGetListLength(ol); oi++){
                     string o = llList2String(ol, oi);
+                    string msh = "";
                     integer mi = llListFindList(gOrganMesh, [o]);
-                    if(mi == -1 || (mi % 2) != 0){ llOwnerSay("[Component] GIVE: no mesh for organ '" + o + "'."); jump nextOrgan; }
-                    string msh = llList2String(gOrganMesh, mi+1);
-                    if(msh == "" || llGetInventoryType(msh) == INVENTORY_NONE){ llOwnerSay("[Component] GIVE: mesh '" + msh + "' missing."); jump nextOrgan; }
+                    if(mi != -1 && (mi % 2) == 0) msh = llList2String(gOrganMesh, mi+1);
+                    if(msh == "") msh = gMesh;                 // organ not mapped -> fall back to the generic Mesh
+                    if(msh == "" || llGetInventoryType(msh) == INVENTORY_NONE){ llOwnerSay("[Component] GIVE: no mesh for organ '" + o + "' (no fallback Mesh)."); jump nextOrgan; }
                     if(gCutter != NULL_KEY) llGiveInventory(gCutter, msh);
                     @nextOrgan;
                 }
