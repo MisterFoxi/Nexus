@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "NX_Render_P3_NEAR"
-#define SCRIPT_VERSION "v0.1.2"
+#define SCRIPT_VERSION "v0.1.4"
 #include "nexus_header"
 
 // Shared rendering implementation (copy of NX_Render preset to the P3_NEAR panel). Install in ROOT beside
@@ -7,9 +7,15 @@
 string PANEL = "P3_NEAR";
 integer VIEW = 918290;
 integer RENDER_READY = 918291;
-string ATLAS_NAME = "atlas-quantites-fleches-v2";
+integer SET_GENRE = 918319;      // <- NX_HudFace: active genre changed -> re-derive the per-page atlas names
 integer FACE = 1;
 key DEFAULT_ICON = "f1076325-9b08-d475-fd4c-346e4e93f33d";
+// Atlas names are derived from the active genre + this panel's page: "<genre>_P<n>_<role>".
+// Empty genre (not yet provisioned) falls back to the legacy hard-coded names for back-compat.
+string gGenre;
+string gAtTitres;
+string gAtActions;
+string gAtQuant;
 string gTable;
 integer gPageLink;
 list gUnits;
@@ -34,8 +40,36 @@ integer checkedLink(string name, integer face)
     return link;
 }
 
+// A genre-specific atlas overrides the generic one only when it actually exists
+// in inventory; otherwise the generic atlas is kept (most textures are shared).
+string pickAtlas(string genred, string generic)
+{
+    if (llGetInventoryType(genred) == INVENTORY_TEXTURE) return genred;
+    if (llGetInventoryType(genred + ".png") == INVENTORY_TEXTURE) return genred + ".png";
+    return generic;
+}
+
+// Derive the three per-role atlas names from genre + this panel's page.
+// Genre unset (not yet provisioned) -> generic names directly.
+deriveAtlases()
+{
+    string pg = "P0";
+    if (PANEL == "P3_NEAR" || PANEL == "P3_SEL") pg = "P2";
+    if (gGenre == "")
+    {
+        gAtTitres = "atlas-hud-titres-v2";
+        gAtActions = "atlas-hud-actions-v2";
+        gAtQuant = "atlas-quantites-fleches-v2";
+        return;
+    }
+    gAtTitres = pickAtlas(gGenre + "_" + pg + "_titres", "atlas-hud-titres-v2");
+    gAtActions = pickAtlas(gGenre + "_" + pg + "_actions", "atlas-hud-actions-v2");
+    gAtQuant = pickAtlas(gGenre + "_" + pg + "_quantites", "atlas-quantites-fleches-v2");
+}
+
 configure()
 {
+    deriveAtlases();
     string quantity = "P0_QTY_";
     string icon = "P0_Icon_";
     gTable = "P0_Table1";
@@ -120,7 +154,7 @@ render()
         if (occupied) name = llList2String(gView, offset);
         integer quantityShown;
         if (occupied && quantity >= 1 && quantity <= 10)
-            quantityShown = atlasCell(units, ATLAS_NAME, quantity - 1, 4, 4);
+            quantityShown = atlasCell(units, gAtQuant, quantity - 1, 4, 4);
         if (!quantityShown)
         {
             hide(units, FACE);
@@ -137,7 +171,7 @@ render()
             key icon = (key)llStringTrim(llList2String(gView, offset + 2), STRING_TRIM);
             integer hasIcon = FALSE;
             if (icon) hasIcon = TRUE;
-            if (hasIcon || !atlasCell(iconLink, ATLAS_NAME, 12, 4, 4))
+            if (hasIcon || !atlasCell(iconLink, gAtQuant, 12, 4, 4))
             {
                 if (!hasIcon) icon = DEFAULT_ICON;
                 llSetLinkPrimitiveParamsFast(iconLink, [
@@ -151,9 +185,9 @@ render()
     llMessageLinked(LINK_SET, 0, llDumpList2String(lines, "\n"), (key)("fw_data:" + gTable));
     if (PANEL == "P3_NEAR")
     {
-        atlasCell(findLink("P2_TITLE"), "atlas-hud-titres-v2", 2, 2, 2);
-        atlasCell(findLink("P2_ACTION1"), "atlas-hud-actions-v2", 0, 2, 2);
-        atlasCell(findLink("P2_ACTION2"), "atlas-hud-actions-v2", 3, 2, 2);
+        atlasCell(findLink("P2_TITLE"), gAtTitres, 2, 2, 2);
+        atlasCell(findLink("P2_ACTION1"), gAtActions, 0, 2, 2);
+        atlasCell(findLink("P2_ACTION2"), gAtActions, 3, 2, 2);
     }
 }
 
@@ -163,6 +197,7 @@ default
     { nexusBoot();
         if (PANEL != "NEARBY" && PANEL != "SELECTED" && PANEL != "P3_NEAR" && PANEL != "P3_SEL")
         { llOwnerSay("[Render] Invalid PANEL setting."); return; }
+        gGenre = llLinksetDataRead("hud:genre");   // "" before provisioning -> legacy atlas names
         configure();
         gView = [1, 1, "", 0, "", 0, "", 0, "", 0, "", 0, "", 0, "", 0, "", 0];
         render();
@@ -177,6 +212,14 @@ default
     link_message(integer sender, integer number, string payload, key panel)
     {
         if (number == NEXUS_MEM_REPORT) { nexusMemReport(); return; }
+        if (number == SET_GENRE)
+        {
+            if (sender != llGetLinkNumber()) return;   // root-local push from NX_HudFace
+            gGenre = payload;
+            deriveAtlases();
+            render();
+            return;
+        }
         if ((string)panel == "fw_ready") { render(); return; }
         if (sender != llGetLinkNumber() || number != VIEW || (string)panel != PANEL) return;
         list view = llParseStringKeepNulls(payload, ["|"], []);
