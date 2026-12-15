@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "NX_Nearby_Controller"
-#define SCRIPT_VERSION "v0.4.0"
+#define SCRIPT_VERSION "v0.4.1"
 #include "nexus_header"
 
 // Nearby data and independent pagination controller. Install in ROOT with NX_Render.
@@ -46,6 +46,7 @@ list gPending;
 integer OBS_REQ = 918420;        // <- NX_P4_Controller: assemble a snapshot and observe
 integer OBS_RESULT = 918421;     // -> NX_P4_Controller: "<name>|<escaped description>" or "ERROR|<reason>"
 integer P1_TAKE = 918370;        // <- NX_P1_Animation: TAKE pressed while paused -> assemble + send NX|TAKE
+integer FIRE_STOKE = 918374;     // <- NX_Fire_Controller (firepit): assemble the picked basket -> send NX|STOKE (no gesture)
 integer gTakeMode;               // the in-flight assembly is a committing TAKE (not an observation)
 integer INSPECT = 918372;        // -> NX_P1_Animation: "INSPECT" (read the live cut gesture)
 integer INSPECT_REPLY = 918399;  // <- NX_P1_Animation: "OK|<elapsed>|<heat>" or "NO"
@@ -283,6 +284,14 @@ default
             gTakeMode = TRUE;
             gObsTicket = llGenerateKey();
             llMessageLinked(LINK_THIS, INSPECT, "INSPECT", gObsTicket);
+            return;
+        }
+        if (number == FIRE_STOKE && sender == llGetLinkNumber())
+        {
+            // Firepit stoke: no cut gesture (grind 0); assemble the picked basket and send it straight as a STOKE.
+            // WS_Core2.stokeApply ignores the fab.grind header and reads the group rows for org.energy/combustibility.
+            if (gBench != NULL_KEY && gSession != "" && llGetListLength(gBasket) > 0)
+                llRegionSayTo(gBench, NX_HUD, "NX|STOKE|" + gSession + "|" + llEscapeURL(obsSnapshot(0)));
             return;
         }
         if (number == INSPECT_REPLY && request == gObsTicket && gObsTicket != NULL_KEY)

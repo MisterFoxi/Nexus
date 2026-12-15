@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Core2"
-#define SCRIPT_VERSION "v0.3.0"
+#define SCRIPT_VERSION "v0.3.2"
 #include "nexus_header"
 
 // WS_Core (firepit) — firepit coordinator. COPY of Classic/WS_Core modified for a heat station.
@@ -19,6 +19,9 @@
 // Wire (worn HUD, NX_HUD):  provisioning/bind as Classic, plus
 //   wornHUD -> fire : NX|STOKE|<session>|<snapshotEsc>   (fuel basket snapshot; same shape as a TAKE)
 //   wornHUD -> fire : NX|DAMP|<session>|OFF|LOW|MED|OPEN  (draft: caps the effective combustibility)
+//   wornHUD -> fire : NX|KILL|<session>                 (extinguish: reserve + comb -> 0)
+//   wornHUD -> fire : NX|FIRE?|<nonce>                  (poll: is the fire lit, and at what heat band?)
+//   fire -> wornHUD : NX|FIRE|<nonce>|<lit 0/1>|<thermalBand>   (reply; drives the HUD fire animation PLAY/REST)
 // Wire (cauldron, NX_LINK, proximity):
 //   cauldron -> fire : NX|HEAT?|<nonce>
 //   fire -> cauldron : NX|HEAT|<nonce>|<thermalBand>
@@ -428,6 +431,13 @@ default
             string holder = llLinksetDataRead("state:lock");
             if(holder == "" || id == NULL_KEY || llGetOwnerKey(id) != (key)holder) return;  // only the holder's HUD
 
+            if(verb == "FIRE?"){                           // HUD poll: current fire state, to drive its animation
+                integer lit = reserveNow() > 0;
+                integer fband = 0;
+                if(lit) fband = combToThermal(effComb());
+                llRegionSayTo((key)holder, NX_HUD, "NX|FIRE|" + llList2String(f, 2) + "|" + (string)lit + "|" + (string)fband);
+                return;
+            }
             if(verb == "STOKE"){                           // HUD: burn this fuel basket into the reserve
                 if(llList2String(f, 2) != llLinksetDataRead("state:session")) return;
                 transition("stoke", (key)holder, llUnescapeURL(llList2String(f, 3)));
@@ -441,6 +451,15 @@ default
             if(verb == "DAMP"){                             // owner regulates the draft: OFF|LOW|MED|OPEN
                 if(llList2String(f, 2) != llLinksetDataRead("state:session")) return;
                 setDamper(llList2String(f, 3));
+                return;
+            }
+            if(verb == "KILL"){                             // HUD: extinguish the fire (reserve + comb -> 0)
+                if(llList2String(f, 2) != llLinksetDataRead("state:session")) return;
+                llLinksetDataWrite("state:reserve", "0");
+                llLinksetDataWrite("state:comb", "0");
+                llLinksetDataWrite("state:stoke_ts", (string)llGetUnixTime());
+                status();
+                armTimer();
                 return;
             }
             if(verb == "HUDA"){                             // heartbeat answer
@@ -494,5 +513,9 @@ default
 // REVIEW: 2026-12-04 — org.combustibility mixing = energy-weighted blend; revisit if it feels wrong.
 // REVIEW: 2026-12-04 — @fire observe_* laws not wired here yet (status text is computed directly); wire via WS_Eval with the HUD step.
 // REVIEW: 2026-12-04 — NX_LINK pairing is proximity only (nearest fire answers); no bind. Ambiguous with two adjacent fires.
+// REVIEW: 2026-12-14 — v0.3.1 FIRE? responder: the bound HUD polls (option B), reply NX|FIRE|nonce|lit|band drives
+//   its fire animation PLAY/REST. Holder-gated like the other NX_HUD verbs. No push: the HUD polls while its page is up.
+// REVIEW: 2026-12-14 — v0.3.2 KILL verb: HUD kill/discard button extinguishes a lit fire (reserve+comb->0). Distinct
+//   from DAMP OFF (which only banks). Session-gated like STOKE/DAMP.
 // REVIEW: 2026-12-07 — v0.3.0 draft/damper: caps effComb (heat+rate linked), 4 settings OFF/LOW/MED/OPEN, opens at LOW.
 //   setDamper rebases the reserve before changing the cap. Draft shut = banked (no heat, no drain). HUD control page TBD.
