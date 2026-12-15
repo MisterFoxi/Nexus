@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Core"
-#define SCRIPT_VERSION "v0.9.2"
+#define SCRIPT_VERSION "v0.9.5"
 #include "nexus_header"
 
 // WS_Core — the bench-side state machine. First slice: reservation (occupancy lock) + HUD provisioning
@@ -417,7 +417,9 @@ default
         if(num == WS_SEAT){                             // sit/stand from WS_Pose (AVsitter)
             if(!ready()) return;
             if(str == "sit"){
-                transition("touch_free", id, "");            // FREE -> RESERVED, HELD -> COLLECTING, else no-op
+                // Leftover detected at sit -> resume straight to collection; otherwise a normal reserve.
+                if(llLinksetDataRead("state:held") != "") transition("resume", id, "");   // HELD -> COLLECTING (opens P3 on bind)
+                else transition("touch_free", id, "");                                      // FREE -> RESERVED
                 gGiven = TRUE;                               // HUD provided by AVsitter on sit: don't re-give the inventory copy
             }
             else if(str == "stand"){
@@ -460,10 +462,8 @@ default
         if(!ready()){ llRegionSayTo(av, 0, "[Nexus] Bench not ready (still booting)."); return; }
         string holder = llLinksetDataRead("state:lock");
         if(holder == ""){
-            if(llLinksetDataRead("state:held") != ""){     // free but holding a product -> collect / jeter / conserver
-                gDlgAv = av; gDlgKind = "held";
-                llDialog(av, "A product is waiting on this bench.\nDiscard it, or keep it (choose a container)?",
-                    ["Discard", "Keep"], gDlgChan);
+            if(llLinksetDataRead("state:held") != ""){     // free but holding a product -> resume straight to collection (no question)
+                transition("resume", av, "");               // attach/bind + openCollect (P3); Discard is on the HUD, not a dialog
                 return;
             }
             // A started craft left behind was validated on leave (forge-on-leave) and is now a held product,
@@ -555,7 +555,9 @@ default
         if(holder == ""){ llSetTimerEvent(0.0); return; }
         if(!gPingAck){
             ++gMisses;
-            if(!gBound && !gGiven){ giveHud((key)holder); gGiven = TRUE; }   // provision once while unbound
+            // NEUTRALIZED (auto-attach debug): do not auto-give the reference HUD. The HUD auto-attaches,
+            // so provisioning-by-llGiveInventory is off while we work the resume/popup flow.
+            // if(!gBound && !gGiven){ giveHud((key)holder); gGiven = TRUE; }
         }
         if(gMisses >= MISS_MAX){ transition("leave", (key)holder, ""); return; }
         pingHolder();                                      // next heartbeat ping

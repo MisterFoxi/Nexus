@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "NX_P3_Controller"
-#define SCRIPT_VERSION "v0.1.1"
+#define SCRIPT_VERSION "v0.1.2"
 #include "nexus_header"
 
 // NX_P3_Controller — ROOT. Récipient-selection page of the refonte take flow. Replaces MC_P3_Controller
@@ -261,8 +261,11 @@ default
             list fl = llParseStringKeepNulls(payload, ["|"], []);
             key src = llList2Key(fl, 1);
             integer cap = llList2Integer(fl, 2);
+            // Shared collection: accept any nearby blank, whoever owns it (NX_Component adopts a CONFIG
+            // regardless of owner). The old `llGetOwnerKey(src) != llGetOwner()` clause broke resume by a
+            // non-crafter (it hid the crafter's containers from a different collector).
             if((llGetListLength(fl) != 3 && llGetListLength(fl) != 4) || src == NULL_KEY || cap < 0
-                || (string)cap != llList2String(fl, 2) || llGetOwnerKey(src) != llGetOwner()) return;
+                || (string)cap != llList2String(fl, 2)) return;
             list det = llGetObjectDetails(src, [OBJECT_NAME]);
             if(!llGetListLength(det)) return;
             string cname = llList2String(det, 0);
