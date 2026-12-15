@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Core2"
-#define SCRIPT_VERSION "v0.3.2"
+#define SCRIPT_VERSION "v0.3.3"
 #include "nexus_header"
 
 // WS_Core (firepit) — firepit coordinator. COPY of Classic/WS_Core modified for a heat station.
@@ -497,7 +497,9 @@ default
         if(holder != ""){                                  // heartbeat while locked
             if(!gPingAck){
                 ++gMisses;
-                if(!gBound && !gGiven){ giveHud((key)holder); gGiven = TRUE; }
+                // NEUTRALIZED (auto-attach): do not auto-give the reference HUD (the HUD auto-attaches).
+                // Ported from WS_Core v0.9.3.
+                // if(!gBound && !gGiven){ giveHud((key)holder); gGiven = TRUE; }
             }
             if(gMisses >= MISS_MAX){ transition("leave", (key)holder, ""); return; }
             pingHolder();
@@ -517,5 +519,7 @@ default
 //   its fire animation PLAY/REST. Holder-gated like the other NX_HUD verbs. No push: the HUD polls while its page is up.
 // REVIEW: 2026-12-14 — v0.3.2 KILL verb: HUD kill/discard button extinguishes a lit fire (reserve+comb->0). Distinct
 //   from DAMP OFF (which only banks). Session-gated like STOKE/DAMP.
+// REVIEW: 2026-12-15 — v0.3.3 auto-attach: heartbeat auto-giveHud neutralized (ported from WS_Core v0.9.3). The
+//   held/collect resume changes (WS_Core v0.9.4/v0.9.5) do NOT apply here: the firepit has no held/collect path.
 // REVIEW: 2026-12-07 — v0.3.0 draft/damper: caps effComb (heat+rate linked), 4 settings OFF/LOW/MED/OPEN, opens at LOW.
 //   setDamper rebases the reserve before changing the cap. Draft shut = banked (no heat, no drain). HUD control page TBD.
