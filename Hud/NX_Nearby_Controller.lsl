@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "NX_Nearby_Controller"
-#define SCRIPT_VERSION "v0.4.1"
+#define SCRIPT_VERSION "v0.4.2"
 #include "nexus_header"
 
 // Nearby data and independent pagination controller. Install in ROOT with NX_Render.
@@ -53,6 +53,11 @@ integer INSPECT_REPLY = 918399;  // <- NX_P1_Animation: "OK|<elapsed>|<heat>" or
 float   CHOP_FULL = 10.0;        // active seconds for a full cut; fab.grind = round(elapsed) capped here (per Workshop_Config)
 list    gBasket;                 // stride 2: sid, qty  — the picked set (mirrored from NX|BASKET)
 string  gBasketName;             // first picked source's display name
+// Cached HERE payload per picked sid. A fully-reserved component (server avail 0) STOPS announcing HERE, so
+// it drops out of the live scan (gRows) and obsHere() could no longer find its metadata -> empty snapshot
+// ("Invalid observation snapshot", and a contentless TAKE). This cache preserves the metadata captured while
+// the component was still visible, so picking the last unit still assembles a valid snapshot. Stride 2: sid, HERE.
+list    gBasketHere;
 key     gObsTicket = NULL_KEY;   // pending INSPECT for an in-flight observation assembly
 
 integer pageCount()
@@ -129,6 +134,7 @@ button(string name)
             list h = llParseStringKeepNulls(llList2String(gRows, index + 2), ["|"], []);
             string picon = "";
             if (llGetListLength(h) > 13) picon = llList2String(h, 13);
+            cacheHere(llList2String(h, 2), llList2String(gRows, index + 2));   // keep metadata even if this pick depletes the source
             llRegionSayTo(gBench, NX_HUD, "NX|PICK|" + gSession + "|" + llList2String(h, 2) + "|1|" + llList2String(h, 3) + "|" + picon);
             return;
         }
@@ -147,9 +153,38 @@ addPending(string payload)
     gPending += [llList2String(fields, 3), source, payload];   // display name = field 3
 }
 
-// Find the complete HERE payload of a scanned source by its stable sid (HERE field 2); "" if absent.
+// Cache the HERE payload of a picked sid so obsSnapshot survives the component dropping out of the live scan.
+cacheHere(string sid, string here)
+{
+    if (sid == "" || here == "") return;
+    integer i;
+    for (i = 0; i < llGetListLength(gBasketHere); i += 2)
+        if (llList2String(gBasketHere, i) == sid) { gBasketHere = llListReplaceList(gBasketHere, [sid, here], i, i + 1); return; }
+    gBasketHere += [sid, here];
+}
+// Drop cached HERE for sids no longer in the basket (called when the basket changes).
+pruneHere()
+{
+    list keep;
+    integer i;
+    for (i = 0; i < llGetListLength(gBasketHere); i += 2)
+    {
+        string sid = llList2String(gBasketHere, i);
+        integer j; integer present = FALSE;
+        for (j = 0; j < llGetListLength(gBasket); j += 2)
+            if (llList2String(gBasket, j) == sid) present = TRUE;
+        if (present) keep += [sid, llList2String(gBasketHere, i + 1)];
+    }
+    gBasketHere = keep;
+}
+
+// Find the complete HERE payload of a picked source by its stable sid (HERE field 2); "" if absent.
+// Prefer the cache (survives a fully-reserved component going silent), fall back to the live scan.
 string obsHere(string sid)
 {
+    integer i;
+    for (i = 0; i < llGetListLength(gBasketHere); i += 2)
+        if (llList2String(gBasketHere, i) == sid) return llList2String(gBasketHere, i + 1);
     integer r;
     for (r = 0; r < llGetListLength(gRows); r += 3)
     {
@@ -257,6 +292,7 @@ default
                 gBasket += [llList2String(e, 0), (integer)llList2String(e, 2)];
                 if (i == 0) gBasketName = llList2String(e, 1);
             }
+            pruneHere();                                   // keep the HERE cache aligned with the basket
             return;
         }
         if (verb == "OBSERVED")
@@ -403,6 +439,17 @@ default
                 && llList2Integer(counts, 1) == gBlankCount)
             {
                 gRows = llListSort(gPending, 3, TRUE);
+                // Refresh the HERE cache for any basket sid still visible, so it is captured before the
+                // component can go silent on a later full reservation.
+                integer bi;
+                for (bi = 0; bi < llGetListLength(gBasket); bi += 2)
+                {
+                    string bsid = llList2String(gBasket, bi);
+                    integer rr;
+                    for (rr = 0; rr < llGetListLength(gRows); rr += 3)
+                        if (llList2String(llParseStringKeepNulls(llList2String(gRows, rr + 2), ["|"], []), 2) == bsid)
+                            cacheHere(bsid, llList2String(gRows, rr + 2));
+                }
                 if (!gKeepPage) gPage = 0;
                 render();
             }
