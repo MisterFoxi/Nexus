@@ -1,12 +1,16 @@
 #define SCRIPT_NAME    "WS_Pose"
-#define SCRIPT_VERSION "v0.4.0"
+#define SCRIPT_VERSION "v0.4.1"
 #include "nexus_header"
 
 // WS_Pose — the pose-driven coordinator for an AVsitter multi-tool bench served by ONE WB stack.
-// On each AVsitter pose broadcast it does two things:
-//   1. rez/attach the generic HUD prop automatically while seated (AVsitter [AV]prop path, trigger HUD_TRIGGER);
+// On each AVsitter pose broadcast it does two things, but ONLY when the pose is a chosen CRAFT position
+// (one listed in POSE_GENRE) — a bare sit on the idle/default pose rezzes nothing:
+//   1. rez/attach the generic HUD prop (AVsitter [AV]prop path, trigger HUD_TRIGGER) + reserve the bench;
 //   2. set ws:genre (the active craft genre) for the pose, so WS_Eval/WS_Take resolve this tool's laws
 //      (law:<genre>:) and config (ws:cfg:<genre>:*).
+// PREREQUISITE: the AVsitter default/idle sit pose must NOT be named in POSE_GENRE, else the HUD would
+// attach on a bare sit again. The HUD stays attached once a craft pose is chosen, until the sitter stands
+// (switching back to a non-craft pose does NOT detach it — change here if you want that).
 //
 // Why the HUD needs this: tool props (Messer, Pestle…) have PROP lines whose trigger IS the pose name, so
 // AVsitter rezzes them on its own. The generic HUD's trigger (HUD_TRIGGER) matches no pose, so AVsitter never
@@ -47,18 +51,18 @@ default
             if(SITTER != -1 && (integer)llList2String(d, 0) != SITTER) return;
             string pose = llList2String(d, 1);
 
-            if(!gRezzed){                               // ensure the generic HUD is attached while seated
+            integer i = llListFindList(POSE_GENRE, [pose]);   // a chosen craft position? (even index = a pose key)
+            if(i == -1 || (i & 1) != 0) return;               // idle / non-craft pose -> no HUD, no reserve
+
+            if(!gRezzed){                               // attach the HUD + reserve ONLY on a chosen craft position
                 llMessageLinked(LINK_THIS, PROP_REZ, HUD_TRIGGER, id);
                 llMessageLinked(LINK_THIS, WS_SEAT, "sit", id);   // tell WS_Core to reserve for this sitter
                 gRezzed = TRUE;
             }
-            integer i = llListFindList(POSE_GENRE, [pose]);   // set the active genre on a tool pose
-            if(i != -1 && (i & 1) == 0){
-                string ng = llList2String(POSE_GENRE, i + 1);
-                if(ng != llLinksetDataRead("ws:genre")){      // genre actually changed -> update + push to the HUD
-                    llLinksetDataWrite("ws:genre", ng);
-                    llMessageLinked(LINK_THIS, WS_SEAT, "genre", NULL_KEY);   // WS_Core forwards NX|SETGENRE to the bound HUD
-                }
+            string ng = llList2String(POSE_GENRE, i + 1);
+            if(ng != llLinksetDataRead("ws:genre")){      // set/switch the active genre -> push to the bound HUD
+                llLinksetDataWrite("ws:genre", ng);
+                llMessageLinked(LINK_THIS, WS_SEAT, "genre", NULL_KEY);   // WS_Core forwards NX|SETGENRE
             }
             return;
         }
