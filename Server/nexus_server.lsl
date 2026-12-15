@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "Nexus_Server"
-#define SCRIPT_VERSION "v0.4.3"
+#define SCRIPT_VERSION "v0.4.4"
 #include "nexus_header"
 
 // Nexus server (Model 1: physical objects + server referee).
@@ -196,9 +196,10 @@ release(key ticket, key who){
 }
 
 discard(key sid, key who){
+    // Shared model ("récupérable/jetable par tous"): ANY sink/bench may destroy a SID's stock, not only the
+    // SID's stored owner. The previous owner restriction blocked a sink from discarding another avatar's craft.
     list r = qRead(sid);
-    // REVIEW: discard auth — restrict to the SID's stored owner to avoid griefing someone else's stock.
-    if(llGetListLength(r) > 0 && llGetOwnerKey(who) == llList2Key(r, 2))
+    if(llGetListLength(r) > 0)
         qWrite(sid, 0, llList2Integer(r, 1), llList2Key(r, 2), llList2String(r, 3));
     pushQty(sid);
 }

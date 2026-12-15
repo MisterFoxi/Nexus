@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "Nexus_Component"
-#define SCRIPT_VERSION "v0.3.0"
+#define SCRIPT_VERSION "v0.3.1"
 #include "nexus_header.lsl"
 
 // Nexus component — full component, stock CLIENT of Nexus_Server. See dev/stock-protocol.md.
@@ -35,6 +35,7 @@ string  SEP = "|";
 // identity / DNA
 integer gRole;
 integer gReady;
+integer gSink;                       // sink container: adopts like a blank but SWALLOWS (discards) any craft, unlimited
 string  gName; string gTaxonomy; string gStage; string gProps;
 string  gMed; string gIcon; string gMesh; string gOrgan;
 list    gOrganMesh;                 // stride 2: [organ, mesh, ...]
@@ -53,7 +54,7 @@ integer gRegTries;
 string  gNc; integer gLine; key gQuery;
 string  tName; string tTax; string tStage; string tMed; string tMesh; string tProps; string tIcon; string tOrgan;
 list    tOrganMesh;
-integer tQty; integer tUse; integer tLife; integer tCapacity;
+integer tQty; integer tUse; integer tLife; integer tCapacity; integer tSink;
 
 integer gStockListen = -1;
 integer gScanListen = -1;
@@ -240,7 +241,7 @@ finalize(){
 }
 
 boot(){
-    gRole = ROLE_NONE; gReady = FALSE; gIcon = "";
+    gRole = ROLE_NONE; gReady = FALSE; gIcon = ""; gSink = FALSE;
     gTaxonomy = ""; gStage = ""; gProps = ""; gMed = ""; gExpiry = 0; gCutter = NULL_KEY;
 
     gNc = "";
@@ -258,7 +259,7 @@ boot(){
             gRole = ROLE_NONE; return;
         }
         tName=""; tTax=""; tStage=""; tMed=""; tMesh=""; tProps=""; tIcon=""; tOrgan=""; tOrganMesh=[];
-        tQty=0; tUse=1; tLife=0; tCapacity=0;
+        tQty=0; tUse=1; tLife=0; tCapacity=0; tSink=0;
         gLine = 0; gQuery = llGetNotecardLine(gNc, 0);
         return;
     }
@@ -289,6 +290,14 @@ default
         if(q != gQuery) return;
         if(data == EOF){
             gIcon = tIcon;
+            if(tSink){                                      // SINK container: a blank that never keeps a product
+                gRole = ROLE_BLANK; gSink = TRUE; gReady = FALSE; gCapacity = 0;
+                gName = tName; if(gName == "") gName = "Sink";
+                llSetObjectName(gName);
+                llRegionSay(NX_SCAN, "BLANK" + SEP + (string)llGetKey() + SEP + "0" + iconSuffix());
+                llOwnerSay("[Component] sink ready: " + gName + " (discards any craft, unlimited).");
+                return;
+            }
             if(tCapacity > 0 && llLinksetDataRead("rz_ready") == "1"){
                 gRole = ROLE_BLANK; gCapacity = tCapacity;
                 if(restoreKVP()) finalize();
@@ -326,6 +335,7 @@ default
                 else if(k == "lifetime") tLife = parseDuration(v);
                 else if(k == "med") tMed = v;
                 else if(k == "capacity") tCapacity = (integer)v;
+                else if(k == "sink") tSink = (integer)v;
                 else if(k == "icon") tIcon = v;
                 else if(k == "mesh") tMesh = v;
                 else if(k == "organ") addOrgan(v);
@@ -394,6 +404,14 @@ default
         else if(verb == "CONFIG"){
             // CONFIG|objkey|sid|name|use|life|taxonomy|stage|props|med[|eff[|expiryUnix]]
             if(gRole != ROLE_BLANK || gReady) return;
+            if(gSink){                                      // swallow: destroy the product stock, stay a sink
+                key sunk = (key)llList2String(p,2);
+                if(sunk != NULL_KEY) llRegionSay(NX_STOCK, "NX|DISCARD" + SEP + (string)sunk);
+                playEffect();
+                llOwnerSay("[Component] sink swallowed " + llList2String(p,6) + "/" + llList2String(p,7) + ".");
+                llRegionSay(NX_SCAN, "BLANK" + SEP + (string)llGetKey() + SEP + "0" + iconSuffix());   // stay available
+                return;
+            }
             gSid = (key)llList2String(p,2);
             if(gSid == NULL_KEY) return;
             gName     = llList2String(p,3);
@@ -427,7 +445,8 @@ default
         key t = llDetectedKey(0);
         string info = gName;
         if(!gReady){
-            if(gRole == ROLE_BLANK) info = "(empty container - craft to fill)";
+            if(gSink) info = "(sink - discards any craft, unlimited)";
+            else if(gRole == ROLE_BLANK) info = "(empty container - craft to fill)";
             else info = "(not configured)";
         } else {
             info += " - stock " + (string)shownQty();
