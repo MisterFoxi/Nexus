@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "WS_Take"
-#define SCRIPT_VERSION "v0.1.2"
+#define SCRIPT_VERSION "v0.1.3"
 #include "nexus_header"
 
 // WS_Take — bench transformation engine (split out of WS_Eval for Mono memory: observe and transform in
@@ -479,11 +479,27 @@ takeEval(string snapshot, key holder)
 
     string result;
     if(llGetListLength(rYieldGives) > 0){
+        // Harvestable organs = those the taxonomy declares (tax:<tax>:organs, species-level) UNION the organs
+        // the component itself announces in its snapshot (group field 7). The latter lets a component whose
+        // taxonomy is a CLASS (no species organs) still yield via its own NC-declared organ(s); one or several.
         integer ptax = nameToId(llList2String(groups, 0));
         list haveO = [];
         if(ptax != NOTOK){
             string os = llLinksetDataRead("tax:" + (string)ptax + ":organs");
             if(os != "") haveO = llParseString2List(os, ["^"], []);
+        }
+        integer ggi;
+        for(ggi = 0; ggi < llGetListLength(groups); ggi += GS){
+            string gorg = llList2String(groups, ggi + 7);
+            if(gorg != ""){
+                list gol = llParseString2List(gorg, ["^"], []);
+                integer goi2;
+                for(goi2 = 0; goi2 < llGetListLength(gol); goi2++){
+                    integer goid2 = nameToId(llList2String(gol, goi2));
+                    if(goid2 != NOTOK && llListFindList(haveO, [(string)goid2]) == -1)
+                        haveO += (string)goid2;
+                }
+            }
         }
         string giveList = "";
         integer yi;

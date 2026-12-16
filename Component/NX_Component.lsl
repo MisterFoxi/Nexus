@@ -1,5 +1,5 @@
 #define SCRIPT_NAME    "Nexus_Component"
-#define SCRIPT_VERSION "v0.3.1"
+#define SCRIPT_VERSION "v0.3.2"
 #include "nexus_header.lsl"
 
 // Nexus component — full component, stock CLIENT of Nexus_Server. See dev/stock-protocol.md.
@@ -95,14 +95,19 @@ addAxis(string v){
     if(tProps != "") tProps += "^";
     tProps += ax + "=" + val;
 }
+// An organ line is "<organ>" (anatomy, uses the generic Mesh) or "<organ>:<mesh>" (its own mesh).
+// Every declared organ is announced in the HERE 'organ' field (gOrgan, '^'-joined) so the bench yield
+// path can match it; one or several organs may be harvestable. gOrganMesh keeps the explicit meshes.
 addOrgan(string v){
     v = trim(v); if(v == "") return;
     integer c = llSubStringIndex(v, ":");
-    if(c == -1){ tOrgan = v; return; }
-    string o = trim(llGetSubString(v, 0, c-1));
-    string m = trim(llGetSubString(v, c+1, -1));
+    string o; string m;
+    if(c == -1){ o = v; m = ""; }
+    else { o = trim(llGetSubString(v, 0, c-1)); m = trim(llGetSubString(v, c+1, -1)); }
     if(o == "") return;
-    tOrganMesh += [o, m];
+    if(m != "") tOrganMesh += [o, m];              // explicit mesh for this organ
+    if(tOrgan != "") tOrgan += "^";
+    tOrgan += o;                                   // announce the organ (harvestable set)
 }
 
 saveKVP(){
